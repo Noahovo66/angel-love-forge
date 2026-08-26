@@ -156,6 +156,11 @@
     border-color: var(--gold);
     background: #fff7e8;
   }
+  .forge-zone.armed-target{
+    border-color: var(--gold);
+    border-style: solid;
+    box-shadow: 0 0 0 3px rgba(234,183,80,0.22);
+  }
   .forge-zone .equip-icon{ width:56px; height:56px; }
   .forge-zone .equip-icon svg{ width:100%; height:100%; filter: drop-shadow(0 4px 6px rgba(184,132,47,0.2)); transition: opacity .2s; }
   .forge-zone .equip-icon.broken svg{ opacity:.3; filter:none; }
@@ -229,6 +234,52 @@
     transition: border-color .15s, color .15s, background .15s;
   }
   .reset-btn:hover{ border-color: var(--pink-deep); color: var(--text-dark); background:#fff; }
+
+  .history-box{
+    margin-top: 12px;
+    border: 1px solid var(--pink-line);
+    border-radius: 10px;
+    background: #fffdfa;
+    padding: 8px 10px;
+  }
+  .history-title{
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--gold-deep);
+    margin-bottom: 6px;
+  }
+  .history-list{
+    max-height: 110px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .history-empty{
+    font-size: 11px;
+    color: var(--text-mute);
+    text-align: center;
+    padding: 6px 0;
+  }
+  .history-item{
+    font-size: 11px;
+    display:flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    background: #fff6ee;
+  }
+  .history-item .tag{
+    font-weight:700;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 9.5px;
+  }
+  .history-item.fail .tag{ background: var(--fail-bg); color: var(--fail); }
+  .history-item.manual .tag{ background: #eef1f6; color: #7a8494; }
+  .history-list::-webkit-scrollbar{ width: 5px; }
+  .history-list::-webkit-scrollbar-thumb{ background: var(--pink-line); border-radius: 4px; }
 
   details.settings{
     margin-top: 26px;
@@ -351,7 +402,7 @@
         </div>
         <div class="level-badge" id="equip-level">+0 強化</div>
         <div class="socket-row" id="equip-sockets"></div>
-        <div class="hint">將強化槌或打孔槌拖曳（或點擊選取後點我）至此</div>
+        <div class="hint">拖曳，或點選道具後直接連續點我（會持續生效直到再點一次道具取消）</div>
       </div>
 
       <div class="rate-now" id="equip-rate-now">下一次強化成功率：<b>100%</b>　｜　下一個孔成功率：<b>80%</b></div>
@@ -360,6 +411,10 @@
       <div class="stats">
         <span>連續成功：<b id="equip-streak-ok">0</b>　連續失敗：<b id="equip-streak-fail">0</b></span>
         <span>累計成功：<b id="equip-total-ok">0</b>　累計失敗：<b id="equip-total-fail">0</b></span>
+      </div>
+      <div class="history-box">
+        <div class="history-title">📜 紀錄（最終強化／打孔結果）</div>
+        <div class="history-list" id="equip-history"><div class="history-empty">尚無紀錄</div></div>
       </div>
       <button class="reset-btn" id="equip-reset">重置裝備</button>
     </div>
@@ -390,7 +445,7 @@
           </svg>
         </div>
         <div class="level-badge" id="mount-level">+0 強化</div>
-        <div class="hint">將飼料拖曳（或點擊選取後點我）至此</div>
+        <div class="hint">拖曳，或點選飼料後直接連續點我（會持續生效直到再點一次飼料取消）</div>
       </div>
 
       <div class="rate-now" id="mount-rate-now">下一次強化成功率：<b>100%</b></div>
@@ -399,6 +454,10 @@
       <div class="stats">
         <span>連續成功：<b id="mount-streak-ok">0</b>　連續失敗：<b id="mount-streak-fail">0</b></span>
         <span>累計成功：<b id="mount-total-ok">0</b>　累計失敗：<b id="mount-total-fail">0</b></span>
+      </div>
+      <div class="history-box">
+        <div class="history-title">📜 紀錄（最終強化結果）</div>
+        <div class="history-list" id="mount-history"><div class="history-empty">尚無紀錄</div></div>
       </div>
       <button class="reset-btn" id="mount-reset">重置坐騎</button>
     </div>
@@ -464,11 +523,26 @@
   }
 
   const equip = { level: 0, sockets: 0, streakOk:0, streakFail:0, totalOk:0, totalFail:0 };
+  const equipHistory = [];
   const equipLevelEl = document.getElementById('equip-level');
   const equipSocketsEl = document.getElementById('equip-sockets');
   const equipIconEl = document.getElementById('equip-icon');
   const equipMsgEl = document.getElementById('equip-message');
   const equipRateNowEl = document.getElementById('equip-rate-now');
+  const equipHistoryEl = document.getElementById('equip-history');
+
+  function renderEquipHistory(){
+    if(equipHistory.length === 0){
+      equipHistoryEl.innerHTML = '<div class="history-empty">尚無紀錄</div>';
+      return;
+    }
+    equipHistoryEl.innerHTML = equipHistory.map((h, i)=>{
+      const num = equipHistory.length - i;
+      const tagText = h.type === 'fail' ? (h.cause === 'punch' ? '打孔失敗' : '強化失敗') : '手動重置';
+      const tagClass = h.type === 'fail' ? 'fail' : 'manual';
+      return `<div class="history-item ${tagClass}"><span>#${num}　+${h.level} 強化／${h.sockets} 孔</span><span class="tag">${tagText}</span></div>`;
+    }).join('');
+  }
 
   function renderEquip(){
     equipLevelEl.textContent = `+${equip.level} 強化`;
@@ -488,7 +562,9 @@
     equipIconEl.classList.remove('broken');
   }
 
-  function equipBreak(msg){
+  function equipBreak(msg, cause){
+    const prevLevel = equip.level;
+    const prevSockets = equip.sockets;
     equip.level = 0;
     equip.sockets = 0;
     equip.streakOk = 0;
@@ -498,6 +574,9 @@
     equipMsgEl.className = 'message fail';
     equipIconEl.classList.add('broken');
     beep(false);
+    equipHistory.unshift({ type:'fail', cause, level: prevLevel, sockets: prevSockets });
+    if(equipHistory.length > 30) equipHistory.pop();
+    renderEquipHistory();
     renderEquip();
   }
 
@@ -520,7 +599,7 @@
       beep(true);
       renderEquip();
     } else {
-      equipBreak('❌ 強化失敗，裝備已消失。');
+      equipBreak('❌ 強化失敗，裝備已消失。', 'enhance');
     }
   }
 
@@ -543,11 +622,16 @@
       beep(true);
       renderEquip();
     } else {
-      equipBreak('❌ 打孔失敗，裝備已消失。');
+      equipBreak('❌ 打孔失敗，裝備已消失。', 'punch');
     }
   }
 
   document.getElementById('equip-reset').addEventListener('click', ()=>{
+    if(equip.level > 0 || equip.sockets > 0){
+      equipHistory.unshift({ type:'manual', level: equip.level, sockets: equip.sockets });
+      if(equipHistory.length > 30) equipHistory.pop();
+      renderEquipHistory();
+    }
     equip.level=0; equip.sockets=0; equip.streakOk=0; equip.streakFail=0; equip.totalOk=0; equip.totalFail=0;
     equipMsgEl.textContent = '裝備已重置。';
     equipMsgEl.className = 'message neutral';
@@ -555,10 +639,25 @@
   });
 
   const mount = { level: 0, streakOk:0, streakFail:0, totalOk:0, totalFail:0 };
+  const mountHistory = [];
   const mountLevelEl = document.getElementById('mount-level');
   const mountIconEl = document.getElementById('mount-icon');
   const mountMsgEl = document.getElementById('mount-message');
   const mountRateNowEl = document.getElementById('mount-rate-now');
+  const mountHistoryEl = document.getElementById('mount-history');
+
+  function renderMountHistory(){
+    if(mountHistory.length === 0){
+      mountHistoryEl.innerHTML = '<div class="history-empty">尚無紀錄</div>';
+      return;
+    }
+    mountHistoryEl.innerHTML = mountHistory.map((h, i)=>{
+      const num = mountHistory.length - i;
+      const tagText = h.type === 'fail' ? '強化失敗' : '手動重置';
+      const tagClass = h.type === 'fail' ? 'fail' : 'manual';
+      return `<div class="history-item ${tagClass}"><span>#${num}　+${h.level} 強化</span><span class="tag">${tagText}</span></div>`;
+    }).join('');
+  }
 
   function renderMount(){
     mountLevelEl.textContent = `+${mount.level} 強化`;
@@ -590,6 +689,7 @@
       beep(true);
       renderMount();
     } else {
+      const prevLevel = mount.level;
       mount.level = 0;
       mount.streakOk = 0;
       mount.streakFail++;
@@ -598,11 +698,19 @@
       mountMsgEl.className = 'message fail';
       mountIconEl.classList.add('broken');
       beep(false);
+      mountHistory.unshift({ type:'fail', level: prevLevel });
+      if(mountHistory.length > 30) mountHistory.pop();
+      renderMountHistory();
       renderMount();
     }
   }
 
   document.getElementById('mount-reset').addEventListener('click', ()=>{
+    if(mount.level > 0){
+      mountHistory.unshift({ type:'manual', level: mount.level });
+      if(mountHistory.length > 30) mountHistory.pop();
+      renderMountHistory();
+    }
     mount.level=0; mount.streakOk=0; mount.streakFail=0; mount.totalOk=0; mount.totalFail=0;
     mountMsgEl.textContent = '坐騎已重置。';
     mountMsgEl.className = 'message neutral';
@@ -624,13 +732,20 @@
       if(armedType === card.dataset.type){
         armedType = null;
         card.classList.remove('armed');
+        updateArmedVisual();
         return;
       }
       allCards.forEach(c=>c.classList.remove('armed'));
       armedType = card.dataset.type;
       card.classList.add('armed');
+      updateArmedVisual();
     });
   });
+
+  function updateArmedVisual(){
+    zoneEquip.classList.toggle('armed-target', armedType === 'enhance' || armedType === 'punch');
+    zoneMount.classList.toggle('armed-target', armedType === 'feed');
+  }
 
   function handleDrop(type){
     if(type === 'enhance') tryEnhanceEquip();
@@ -670,8 +785,8 @@
         return;
       }
       handleDrop(armedType);
-      armedType = null;
-      allCards.forEach(c=>c.classList.remove('armed'));
+      // 保持選取狀態，讓使用者可以直接連續點擊裝備（連點強化/打孔），
+      // 不需要每次都重新點選道具卡片。要取消選取，再點一次該道具卡即可。
     });
   });
 
